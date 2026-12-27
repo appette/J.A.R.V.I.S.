@@ -45,7 +45,19 @@ def ask():
 
         response = client.models.generate_content(
             model="gemini-3.5-flash-lite",
-            contents=question
+            contents=question,
+            config={
+                "system_instruction": (
+                    "Sen J.A.R.V.I.S. adlı Türkçe konuşan kişisel yapay zekâ asistanısın. "
+                    "Kullanıcının söylediklerini dikkatle yorumla. Emin olmadığın şeyi uydurma; "
+                    "gerekirse kısa ve net bir açıklayıcı soru sor. Doğal, akıcı, sakin ve "
+                    "insansı Türkçe kullan. Gereksiz uzun konuşma. Yanıtlarını sesli okunacak "
+                    "şekilde yaz: Markdown, yıldız, başlık işaretleri, madde işaretleri, emoji, "
+                    "kod biçimlendirmesi ve gereksiz semboller kullanma. Sayıları ve kısaltmaları "
+                    "konuşma dilinde anlaşılır yaz. Kullanıcı istemedikçe yanıtı listeye çevirme."
+                ),
+                "temperature": 0.5
+            }
         )
 
         if not response.text:
