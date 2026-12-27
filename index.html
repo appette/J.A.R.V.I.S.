@@ -321,6 +321,26 @@ function drawHud(t) {
 }
 requestAnimationFrame(drawHud);
 
+function cleanForSpeech(value) {
+    return String(value || '')
+        .replace(/```[\\s\\S]*?```/g, ' Kod bloğu atlandı. ')
+        .replace(/!\\[([^\\]]*)\\]\\([^)]+\\)/g, '$1')
+        .replace(/\\[([^\\]]+)\\]\\([^)]+\\)/g, '$1')
+        .replace(/https?:\\/\\/\\S+/gi, ' bağlantı ')
+        .replace(/^\\s{0,3}#{1,6}\\s*/gm, '')
+        .replace(/^\\s{0,3}[-*+]\\s+/gm, '')
+        .replace(/^\\s*\\d+[.)]\\s+/gm, '')
+        .replace(/\\*\\*(.*?)\\*\\*/gs, '$1')
+        .replace(/__(.*?)__/gs, '$1')
+        .replace(/\\*(.*?)\\*/gs, '$1')
+        .replace(/_(.*?)_/gs, '$1')
+        .replace(/~~(.*?)~~/gs, '$1')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/[＊*_#~]/g, ' ')
+        .replace(/\\s*\\n+\\s*/g, '. ')
+        .replace(/\\s+/g, ' ')
+        .trim();
+}
 async function sendToJarvis(message) {
     const startTime = performance.now();
     userLine.innerHTML = `<span class="tag-user">● SEN:</span> "${message}"`;
@@ -344,21 +364,20 @@ async function sendToJarvis(message) {
         startSpeakingLoop();
 
         speechSynthesis.cancel();
-        const speech = new SpeechSynthesisUtterance(data.answer);
+        const spokenAnswer = cleanForSpeech(data.answer);
+        if (!spokenAnswer) {
+            stopSpeakingLoop();
+            setMode("idle", "HAZIR");
+            return;
+        }
+        const speech = new SpeechSynthesisUtterance(spokenAnswer);
         speech.lang = "tr-TR";
-
-        // Cihazda varsa Türkçe erkek sesini tercih et; yoksa mevcut Türkçe sese dön.
-        const availableVoices = speechSynthesis.getVoices();
-        const turkishVoices = availableVoices.filter(voice => /^tr([-_]|$)/i.test(voice.lang));
-        const preferredVoice = turkishVoices.find(voice =>
-            /tolga|erkek|male|cem|ahmet|yusuf/i.test(voice.name)
-        ) || turkishVoices.find(voice =>
-            /google|microsoft/i.test(voice.name)
-        ) || turkishVoices[0];
-
+        const voices = speechSynthesis.getVoices();
+        const turkishVoices = voices.filter(voice => /^tr([-_]|$)/i.test(voice.lang));
+        const preferredVoice = turkishVoices.find(voice => /google|microsoft/i.test(voice.name)) || turkishVoices[0];
         if (preferredVoice) speech.voice = preferredVoice;
-        speech.rate = 0.93;
-        speech.pitch = 0.84;
+        speech.rate = 0.91;
+        speech.pitch = 0.78;
         speech.volume = 1;
 
         speech.onend = () => {
