@@ -346,6 +346,21 @@ async function sendToJarvis(message) {
         speechSynthesis.cancel();
         const speech = new SpeechSynthesisUtterance(data.answer);
         speech.lang = "tr-TR";
+
+        // Cihazda varsa Türkçe erkek sesini tercih et; yoksa mevcut Türkçe sese dön.
+        const availableVoices = speechSynthesis.getVoices();
+        const turkishVoices = availableVoices.filter(voice => /^tr([-_]|$)/i.test(voice.lang));
+        const preferredVoice = turkishVoices.find(voice =>
+            /tolga|erkek|male|cem|ahmet|yusuf/i.test(voice.name)
+        ) || turkishVoices.find(voice =>
+            /google|microsoft/i.test(voice.name)
+        ) || turkishVoices[0];
+
+        if (preferredVoice) speech.voice = preferredVoice;
+        speech.rate = 0.93;
+        speech.pitch = 0.84;
+        speech.volume = 1;
+
         speech.onend = () => {
             stopSpeakingLoop();
             setMode("idle", "HAZIR");
