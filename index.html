@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>J.A.R.V.I.S</title>
 
 <style>
@@ -11,6 +11,7 @@
 body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     background: radial-gradient(circle at 50% 35%, #0c2b47 0%, #030b16 62%, #010409 100%);
     color: #d8f5ff;
     font-family: "Segoe UI", Arial, sans-serif;
@@ -24,6 +25,40 @@ body {
 
 .header {
     text-align: center;
+}
+
+.fullscreen-btn {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    z-index: 20;
+    width: 42px;
+    height: 42px;
+    border: 1px solid rgba(102, 230, 255, 0.45);
+    border-radius: 12px;
+    background: rgba(4, 24, 44, 0.78);
+    color: #9ff1ff;
+    font-size: 22px;
+    cursor: pointer;
+    box-shadow: 0 0 16px rgba(0, 195, 255, 0.2);
+    backdrop-filter: blur(8px);
+}
+
+.fullscreen-btn:active {
+    transform: scale(0.94);
+}
+
+body:fullscreen {
+    width: 100%;
+    height: 100%;
+    min-height: 100%;
+    overflow: hidden;
+    padding-top: max(28px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+body:fullscreen .fullscreen-btn {
+    top: max(14px, env(safe-area-inset-top));
 }
 
 h1 {
@@ -170,6 +205,8 @@ canvas#hudCanvas {
 
 <body>
 
+<button class="fullscreen-btn" id="fullscreenBtn" type="button" aria-label="Tam ekranı aç" title="Tam ekran">⛶</button>
+
 <div class="header">
     <h1>J.A.R.V.I.S.</h1>
     <div class="substatus" id="substatus">SYSTEM ONLINE • VOICE INTERACTION ACTIVE</div>
@@ -204,6 +241,34 @@ const micHint = document.getElementById("micHint");
 const userLine = document.getElementById("userLine");
 const jarvisLine = document.getElementById("jarvisLine");
 const metaLine = document.getElementById("metaLine");
+const fullscreenBtn = document.getElementById("fullscreenBtn");
+
+async function toggleFullscreen() {
+    try {
+        if (!document.fullscreenElement) {
+            const target = document.documentElement;
+            if (target.requestFullscreen) {
+                await target.requestFullscreen();
+            } else if (document.body.requestFullscreen) {
+                await document.body.requestFullscreen();
+            } else {
+                metaLine.textContent = "Bu tarayıcı tam ekran modunu desteklemiyor.";
+            }
+        } else if (document.exitFullscreen) {
+            await document.exitFullscreen();
+        }
+    } catch (error) {
+        metaLine.textContent = "Tam ekran açılamadı. Tarayıcı izinlerini kontrol et.";
+    }
+}
+
+fullscreenBtn.addEventListener("click", toggleFullscreen);
+document.addEventListener("fullscreenchange", () => {
+    const isFullscreen = Boolean(document.fullscreenElement);
+    fullscreenBtn.textContent = isFullscreen ? "⤢" : "⛶";
+    fullscreenBtn.setAttribute("aria-label", isFullscreen ? "Tam ekrandan çık" : "Tam ekranı aç");
+    fullscreenBtn.title = isFullscreen ? "Tam ekrandan çık" : "Tam ekran";
+});
 
 let mode = "idle"; // idle | listening | thinking | speaking
 let audioLevel = 0;
