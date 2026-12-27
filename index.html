@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -20,33 +19,90 @@ body {
     align-items: center;
     justify-content: center;
     text-align: center;
+    overflow-x: hidden;
 }
 
 h1 {
     letter-spacing: 10px;
     color: #64dfff;
     text-shadow: 0 0 20px #00aaff;
+    margin-bottom: 6px;
 }
 
 .status {
     color: #72cfff;
     letter-spacing: 3px;
     font-size: 12px;
+    margin-bottom: 10px;
+}
+
+.orb-stage {
+    position: relative;
+    width: 280px;
+    height: 280px;
+    margin: 25px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wave-ring {
+    position: absolute;
+    width: 210px;
+    height: 210px;
+    border-radius: 50%;
+    border: 2px solid rgba(72, 217, 255, 0.6);
+    box-shadow: 0 0 18px rgba(0, 191, 255, 0.35);
+    opacity: 0;
+    transform: scale(1);
+    pointer-events: none;
+    transition: opacity 0.18s ease;
 }
 
 .orb {
+    position: relative;
+    z-index: 2;
     width: 210px;
     height: 210px;
-    margin: 45px;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, white, #48d9ff 15%, #0878c9 45%, #00152d 75%);
-    box-shadow: 0 0 25px #00bfff, 0 0 65px #0077ff, inset 0 0 35px #b9f5ff;
-    animation: pulse 2s infinite ease-in-out;
+    /* Sol üstteki koyu lekeyi önlemek için merkezi #b9f5ff çekirdekli gradyan */
+    background: radial-gradient(circle at 42% 38%, #dffaff 0%, #48d9ff 20%, #0878c9 54%, #021c3d 88%);
+    box-shadow: 0 0 28px rgba(0, 191, 255, 0.75), 0 0 70px rgba(0, 119, 255, 0.55), inset 0 0 28px rgba(185, 245, 255, 0.65);
+    transform: scale(1);
+    will-change: transform, box-shadow;
 }
 
-@keyframes pulse {
-    0%, 100% { transform: scale(.92); }
-    50% { transform: scale(1.08); }
+.orb-stage.idle .orb {
+    animation: idleGlow 3.5s infinite ease-in-out;
+}
+
+@keyframes idleGlow {
+    0%, 100% {
+        transform: scale(0.98);
+        box-shadow: 0 0 24px rgba(0, 191, 255, 0.55), 0 0 60px rgba(0, 119, 255, 0.35), inset 0 0 24px rgba(185, 245, 255, 0.6);
+    }
+    50% {
+        transform: scale(1.02);
+        box-shadow: 0 0 36px rgba(0, 191, 255, 0.85), 0 0 85px rgba(0, 119, 255, 0.6), inset 0 0 34px rgba(185, 245, 255, 0.85);
+    }
+}
+
+.orb-stage.thinking .orb {
+    animation: thinkingPulse 0.85s infinite ease-in-out;
+}
+
+.orb-stage.thinking .wave-ring:nth-child(1) {
+    animation: thinkingRing 1.2s infinite ease-out;
+}
+
+@keyframes thinkingPulse {
+    0%, 100% { transform: scale(0.94); filter: brightness(0.95); }
+    50% { transform: scale(1.06); filter: brightness(1.3); }
+}
+
+@keyframes thinkingRing {
+    0% { opacity: 0.7; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1.38); }
 }
 
 button {
@@ -57,6 +113,12 @@ button {
     border-radius: 30px;
     font-size: 16px;
     cursor: pointer;
+    transition: background 0.2s, box-shadow 0.2s;
+}
+
+button:hover, button:active {
+    background: rgba(41, 207, 255, 0.14);
+    box-shadow: 0 0 18px rgba(41, 207, 255, 0.4);
 }
 
 #answer {
@@ -73,7 +135,11 @@ button {
 <h1>J.A.R.V.I.S</h1>
 <div class="status" id="status">SYSTEM ONLINE</div>
 
-<div class="orb"></div>
+<div class="orb-stage idle" id="orbStage">
+    <div class="wave-ring" id="wave1"></div>
+    <div class="wave-ring" id="wave2"></div>
+    <div class="orb" id="orb"></div>
+</div>
 
 <button onclick="startListening()">🎙 KONUŞ</button>
 
@@ -82,6 +148,114 @@ button {
 <script>
 const statusText = document.getElementById("status");
 const answer = document.getElementById("answer");
+const orbStage = document.getElementById("orbStage");
+const orb = document.getElementById("orb");
+const wave1 = document.getElementById("wave1");
+const wave2 = document.getElementById("wave2");
+
+let audioCtx = null;
+let analyser = null;
+let micStream = null;
+let rafId = null;
+let speakingInterval = null;
+
+function setMode(mode) {
+    orbStage.className = "orb-stage " + mode;
+    if (mode !== "listening" && mode !== "speaking") {
+        orb.style.transform = "";
+        orb.style.boxShadow = "";
+        wave1.style.opacity = "0";
+        wave2.style.opacity = "0";
+        wave1.style.transform = "scale(1)";
+        wave2.style.transform = "scale(1)";
+    }
+}
+
+function stopAudioAnalysis() {
+    if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+    }
+    if (micStream) {
+        micStream.getTracks().forEach(track => track.stop());
+        micStream = null;
+    }
+    if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+    }
+    analyser = null;
+}
+
+function stopSpeakingWave() {
+    if (speakingInterval) {
+        clearInterval(speakingInterval);
+        speakingInterval = null;
+    }
+}
+
+function applyVisualLevel(level) {
+    const clamped = Math.min(1, Math.max(0, level));
+    const scale = 0.96 + clamped * 0.24;
+    const glow = 25 + clamped * 55;
+    const outerGlow = 65 + clamped * 80;
+
+    orb.style.transform = `scale(${scale.toFixed(3)})`;
+    orb.style.boxShadow = `0 0 ${glow}px rgba(0, 191, 255, ${0.65 + clamped * 0.35}), 0 0 ${outerGlow}px rgba(0, 119, 255, ${0.45 + clamped * 0.45}), inset 0 0 30px rgba(185, 245, 255, ${0.65 + clamped * 0.3})`;
+
+    wave1.style.opacity = (clamped * 0.85).toFixed(2);
+    wave1.style.transform = `scale(${(1.04 + clamped * 0.34).toFixed(3)})`;
+
+    wave2.style.opacity = (clamped * 0.55).toFixed(2);
+    wave2.style.transform = `scale(${(1.08 + clamped * 0.58).toFixed(3)})`;
+}
+
+async function startMicVisualizer() {
+    try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+        const source = audioCtx.createMediaStreamSource(micStream);
+
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+        function tick() {
+            if (!analyser) return;
+            analyser.getByteFrequencyData(dataArray);
+
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+                sum += dataArray[i];
+            }
+            const avg = sum / dataArray.length;
+            const level = avg / 95;
+
+            applyVisualLevel(level);
+            rafId = requestAnimationFrame(tick);
+        }
+
+        tick();
+    } catch (e) {
+        console.log("Ses görselleştirme atlandı:", e);
+    }
+}
+
+function startSpeakingWave() {
+    stopSpeakingWave();
+    setMode("speaking");
+    let phase = 0;
+    speakingInterval = setInterval(() => {
+        phase += 0.35;
+        const fakeLevel = 0.25 + Math.abs(Math.sin(phase)) * 0.45 + Math.random() * 0.2;
+        applyVisualLevel(fakeLevel);
+    }, 80);
+}
 
 function startListening() {
     const SpeechRecognition =
@@ -92,6 +266,10 @@ function startListening() {
         return;
     }
 
+    stopAudioAnalysis();
+    stopSpeakingWave();
+    speechSynthesis.cancel();
+
     const recognition = new SpeechRecognition();
     recognition.lang = "tr-TR";
     recognition.interimResults = false;
@@ -99,13 +277,17 @@ function startListening() {
     recognition.onstart = () => {
         statusText.textContent = "LISTENING...";
         answer.textContent = "Seni dinliyorum...";
+        setMode("listening");
+        startMicVisualizer();
     };
 
     recognition.onresult = async (event) => {
+        stopAudioAnalysis();
         const message = event.results[0][0].transcript;
 
         answer.textContent = "Sen: " + message;
         statusText.textContent = "THINKING...";
+        setMode("thinking");
 
         try {
             const response = await fetch("/ask", {
@@ -123,21 +305,42 @@ function startListening() {
             }
 
             answer.textContent = "JARVIS: " + data.answer;
-            statusText.textContent = "SYSTEM ONLINE";
+            statusText.textContent = "SPEAKING...";
 
             const speech = new SpeechSynthesisUtterance(data.answer);
             speech.lang = "tr-TR";
+
+            speech.onstart = () => startSpeakingWave();
+            speech.onend = () => {
+                stopSpeakingWave();
+                statusText.textContent = "SYSTEM ONLINE";
+                setMode("idle");
+            };
+            speech.onerror = () => {
+                stopSpeakingWave();
+                statusText.textContent = "SYSTEM ONLINE";
+                setMode("idle");
+            };
+
             speechSynthesis.speak(speech);
 
         } catch (error) {
+            stopSpeakingWave();
             answer.textContent = "Hata: " + error.message;
             statusText.textContent = "SYSTEM ERROR";
+            setMode("idle");
         }
     };
 
     recognition.onerror = () => {
+        stopAudioAnalysis();
         statusText.textContent = "MICROPHONE ERROR";
         answer.textContent = "Mikrofon erişimini kontrol et.";
+        setMode("idle");
+    };
+
+    recognition.onend = () => {
+        stopAudioAnalysis();
     };
 
     recognition.start();
