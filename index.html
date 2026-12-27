@@ -1,0 +1,148 @@
+
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle, #102b49, #020711 75%);
+    color: #d8f5ff;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+h1 {
+    letter-spacing: 10px;
+    color: #64dfff;
+    text-shadow: 0 0 20px #00aaff;
+}
+
+.status {
+    color: #72cfff;
+    letter-spacing: 3px;
+    font-size: 12px;
+}
+
+.orb {
+    width: 210px;
+    height: 210px;
+    margin: 45px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, white, #48d9ff 15%, #0878c9 45%, #00152d 75%);
+    box-shadow: 0 0 25px #00bfff, 0 0 65px #0077ff, inset 0 0 35px #b9f5ff;
+    animation: pulse 2s infinite ease-in-out;
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(.92); }
+    50% { transform: scale(1.08); }
+}
+
+button {
+    background: transparent;
+    border: 1px solid #29cfff;
+    color: #8beaff;
+    padding: 14px 35px;
+    border-radius: 30px;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+#answer {
+    margin: 20px;
+    max-width: 90%;
+    color: #8beaff;
+    line-height: 1.5;
+}
+</style>
+</head>
+
+<body>
+
+<h1>J.A.R.V.I.S</h1>
+<div class="status" id="status">SYSTEM ONLINE</div>
+
+<div class="orb"></div>
+
+<button onclick="startListening()">🎙 KONUŞ</button>
+
+<div id="answer">Seni dinlemeye hazırım.</div>
+
+<script>
+const statusText = document.getElementById("status");
+const answer = document.getElementById("answer");
+
+function startListening() {
+    const SpeechRecognition =
+        window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        answer.textContent = "Ses tanıma desteklenmiyor.";
+        return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = "tr-TR";
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+        statusText.textContent = "LISTENING...";
+        answer.textContent = "Seni dinliyorum...";
+    };
+
+    recognition.onresult = async (event) => {
+        const message = event.results[0][0].transcript;
+
+        answer.textContent = "Sen: " + message;
+        statusText.textContent = "THINKING...";
+
+        try {
+            const response = await fetch("/ask", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ message })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Bir hata oluştu.");
+            }
+
+            answer.textContent = "JARVIS: " + data.answer;
+            statusText.textContent = "SYSTEM ONLINE";
+
+            const speech = new SpeechSynthesisUtterance(data.answer);
+            speech.lang = "tr-TR";
+            speechSynthesis.speak(speech);
+
+        } catch (error) {
+            answer.textContent = "Hata: " + error.message;
+            statusText.textContent = "SYSTEM ERROR";
+        }
+    };
+
+    recognition.onerror = () => {
+        statusText.textContent = "MICROPHONE ERROR";
+        answer.textContent = "Mikrofon erişimini kontrol et.";
+    };
+
+    recognition.start();
+}
+</script>
+
+</body>
+</html>
