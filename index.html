@@ -485,6 +485,46 @@ function startListening() {
     stopSpeakingLoop();
     if ("speechSynthesis" in window) speechSynthesis.cancel();
 
+    // Capacitor Android uygulamasında WebView SpeechRecognition yerine yerel Android servisini kullan.
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) {
+        try {
+            setMode("listening", "DİNLİYORUM...");
+            micHint.textContent = "KONUŞMANI BİTİRİNCE BEKLE";
+            metaLine.textContent = "Android ses tanıma hazırlanıyor...";
+            const nativeModule = await import("https://esm.sh/@capacitor-community/speech-recognition@6.0.1");
+            const NativeSpeech = nativeModule.SpeechRecognition;
+            const permission = await NativeSpeech.requestPermissions();
+            if (permission.speechRecognition !== "granted") {
+                throw new Error("Android mikrofon / ses tanıma izni verilmedi.");
+            }
+            const available = await NativeSpeech.available();
+            if (!available.available) {
+                throw new Error("Bu telefonda Android ses tanıma hizmeti bulunamadı.");
+            }
+            metaLine.textContent = "Mikrofon açık • Seni dinliyorum.";
+            const result = await NativeSpeech.start({
+                language: "tr-TR",
+                maxResults: 1,
+                partialResults: false,
+                popup: false
+            });
+            const spokenText = result.matches && result.matches[0] ? result.matches[0].trim() : "";
+            if (spokenText) {
+                micHint.textContent = "YANIT HAZIRLANIYOR";
+                await sendToJarvis(spokenText);
+            } else {
+                setMode("idle", "HAZIR");
+                micHint.textContent = "KONUŞMAK İÇİN DOKUN";
+                metaLine.textContent = "Ses algılanamadı. Tekrar deneyebilirsin.";
+            }
+        } catch (error) {
+            setMode("idle", "HAZIR");
+            micHint.textContent = "KONUŞMAK İÇİN DOKUN";
+            metaLine.textContent = "Android ses tanıma hatası: " + (error.message || error);
+        }
+        return;
+    }
+
     const recognition = new SpeechRecognition();
     activeRecognition = recognition;
     recognition.lang = "tr-TR";
