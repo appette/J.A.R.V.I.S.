@@ -374,15 +374,26 @@ async function sendToJarvis(message) {
         speech.lang = "tr-TR";
         const voices = speechSynthesis.getVoices();
         const turkishVoices = voices.filter(voice => /^tr([-_]|$)/i.test(voice.lang));
-        const preferredVoice = turkishVoices.find(voice => /google|microsoft/i.test(voice.name)) || turkishVoices[0];
+        // Cihazda açıkça erkek olarak adlandırılmış bir Türkçe ses varsa onu tercih et.
+        const maleVoice = turkishVoices.find(voice => /ahmet|cem|tolga| erkek|male/i.test(voice.name));
+        const preferredVoice = maleVoice || turkishVoices.find(voice => /google|microsoft/i.test(voice.name)) || turkishVoices[0];
         if (preferredVoice) speech.voice = preferredVoice;
-        speech.rate = 0.91;
-        speech.pitch = 0.78;
+        // Daha seri ve daha tok; aşırı düşük pitch sesi yapaylaştırmasın.
+        speech.rate = 1.08;
+        speech.pitch = 0.92;
         speech.volume = 1;
 
+        // J.A.R.V.I.S. kullanıcıya soru yönelttiyse konuşması bitince mikrofonu aç.
+        const asksFollowUp = /[?？]/.test(data.answer || "");
         speech.onend = () => {
             stopSpeakingLoop();
             setMode("idle", "HAZIR");
+            if (asksFollowUp) {
+                micHint.textContent = "CEVABINI DİNLEMEYE HAZIRLANIYOR";
+                window.setTimeout(() => {
+                    if (mode === "idle" && !activeRecognition) startListening();
+                }, 450);
+            }
         };
         speech.onerror = () => {
             stopSpeakingLoop();
