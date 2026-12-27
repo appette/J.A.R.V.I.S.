@@ -1,0 +1,15 @@
+{
+  "appId": "com.appette.jarvis",
+  "appName": "J.A.R.V.I.S.",
+  "webDir": "www",
+  "server": {
+    "url": "https://jarvis-ai-k06t.onrender.com",
+    "cleartext": false,
+    "allowNavigation": [
+      "jarvis-ai-k06t.onrender.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
