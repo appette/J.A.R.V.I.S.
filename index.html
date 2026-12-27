@@ -209,10 +209,6 @@ let mode = "idle"; // idle | listening | thinking | speaking
 let audioLevel = 0;
 let targetLevel = 0;
 
-let audioCtx = null;
-let analyser = null;
-let micStream = null;
-let micTimer = null;
 let speakingTimer = null;
 let activeRecognition = null;
 
@@ -223,59 +219,11 @@ function setMode(nextMode, labelText) {
     micBtn.classList.toggle("listening", nextMode === "listening");
 }
 
-function stopVisualizer() {
-    if (micTimer) {
-        clearInterval(micTimer);
-        micTimer = null;
-    }
-    if (micStream) {
-        micStream.getTracks().forEach(t => t.stop());
-        micStream = null;
-    }
-    if (audioCtx) {
-        audioCtx.close().catch(() => {});
-        audioCtx = null;
-    }
-    analyser = null;
-}
-
 function stopSpeakingLoop() {
     if (speakingTimer) {
         clearInterval(speakingTimer);
         speakingTimer = null;
     }
-}
-
-function startMicVisualizerSafe() {
-    stopVisualizer();
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-
-    navigator.mediaDevices.getUserMedia({ audio: true })
-        .then(stream => {
-            if (mode !== "listening") {
-                stream.getTracks().forEach(t => t.stop());
-                return;
-            }
-            micStream = stream;
-            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-            audioCtx = new AudioContextClass();
-            const source = audioCtx.createMediaStreamSource(stream);
-            analyser = audioCtx.createAnalyser();
-            analyser.fftSize = 128;
-            source.connect(analyser);
-
-            const arr = new Uint8Array(analyser.frequencyBinCount);
-            micTimer = setInterval(() => {
-                if (!analyser || mode !== "listening") return;
-                analyser.getByteFrequencyData(arr);
-                let sum = 0;
-                for (let i = 0; i < arr.length; i++) sum += arr[i];
-                targetLevel = Math.min(1, (sum / arr.length) / 85);
-            }, 60);
-        })
-        .catch(() => {
-            // Mobil tarayıcıda çakışma olursa SpeechRecognition bozulmasın
-        });
 }
 
 function startSpeakingLoop() {
@@ -298,6 +246,9 @@ function drawHud(t) {
     audioLevel += (targetLevel - audioLevel) * 0.18;
     if (mode === "idle") {
         targetLevel = 0.08 + Math.sin(t * 0.0022) * 0.05;
+    } else if (mode === "listening") {
+        // Dinleme sırasında ikinci mikrofon oturumu açmadan küreyi hareketlendir.
+        targetLevel = 0.16 + Math.abs(Math.sin(t * 0.009)) * 0.30;
     } else if (mode === "thinking") {
         targetLevel = 0.22 + Math.abs(Math.sin(t * 0.007)) * 0.28;
     }
@@ -415,61 +366,80 @@ async function sendToJarvis(message) {
 function startListening() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-        jarvisLine.innerHTML = `<span class="tag-jarvis">● J.A.R.V.I.S:</span> Bu tarayıcı ses tanımayı desteklemiyor.`;
+        jarvisLine.innerHTML = `<span class="tag-jarvis">● J.A.R.V.I.S:</span> Bu tarayıcı ses tanımayı desteklemiyor. Google Chrome ile açmayı dene.`;
+        metaLine.textContent = "Tarayıcı SpeechRecognition API desteği bulunamadı.";
         return;
     }
 
-    if (activeRecognition) {
-        try { activeRecognition.abort(); } catch (e) {}
-        activeRecognition = null;
-    }
-
+    if (activeRecognition) return;
     stopSpeakingLoop();
-    speechSynthesis.cancel();
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
 
     const recognition = new SpeechRecognition();
     activeRecognition = recognition;
     recognition.lang = "tr-TR";
     recognition.interimResults = false;
+    recognition.continuous = false;
     recognition.maxAlternatives = 1;
 
     let gotResult = false;
+    let hadError = false;
 
     recognition.onstart = () => {
         setMode("listening", "DİNLİYORUM...");
-        micHint.textContent = "KONUŞMAYI BİTİRİNCE BEKLE";
-        startMicVisualizerSafe();
+        micHint.textContent = "KONUŞMANI BİTİRİNCE BEKLE";
+        metaLine.textContent = "Mikrofon açık • Seni dinliyorum.";
     };
 
     recognition.onresult = (event) => {
+        const result = event.results && event.results[0] && event.results[0][0];
+        const spokenText = result ? result.transcript.trim() : "";
+        if (!spokenText) return;
         gotResult = true;
-        stopVisualizer();
-        const text = event.results[0][0].transcript.trim();
-        if (text) {
-            sendToJarvis(text);
-        } else {
-            setMode("idle", "HAZIR");
-        }
+        micHint.textContent = "YANIT HAZIRLANIYOR";
+        sendToJarvis(spokenText);
     };
 
-    recognition.onerror = (e) => {
-        stopVisualizer();
-        micHint.textContent = "KONUŞMAK İÇİN DOKUN";
-        metaLine.textContent = `Mikrofon hatası: ${e.error || "erişim reddedildi"}`;
+    recognition.onnomatch = () => {
+        hadError = true;
+        metaLine.textContent = "Söylediğin anlaşılmadı. Tekrar deneyebilirsin.";
+    };
+
+    recognition.onerror = (event) => {
+        hadError = true;
+        const messages = {
+            "no-speech": "Ses algılanamadı. Tekrar deneyebilirsin.",
+            "audio-capture": "Mikrofon bulunamadı veya başka bir uygulama tarafından kullanılıyor.",
+            "not-allowed": "Mikrofon izni verilmedi. Chrome site ayarlarından mikrofon iznini aç.",
+            "service-not-allowed": "Tarayıcının ses tanıma servisine erişimi engellendi.",
+            "network": "Ses tanıma servisine bağlanılamadı. İnternet bağlantını kontrol et.",
+            "language-not-supported": "Türkçe ses tanıma bu cihazda desteklenmiyor."
+        };
+        metaLine.textContent = messages[event.error] || `Ses tanıma hatası: ${event.error || "bilinmeyen hata"}`;
         setMode("idle", "HAZIR");
+        micHint.textContent = "KONUŞMAK İÇİN DOKUN";
     };
 
     recognition.onend = () => {
-        stopVisualizer();
-        activeRecognition = null;
+        if (activeRecognition === recognition) activeRecognition = null;
         micHint.textContent = "KONUŞMAK İÇİN DOKUN";
-        if (!gotResult && mode === "listening") {
+        if (!gotResult && !hadError && mode === "listening") {
             setMode("idle", "HAZIR");
-            metaLine.textContent = "Ses algılanmadı, tekrar dene.";
+            metaLine.textContent = "Ses algılanamadı. Tekrar dene ve konuşurken bekle.";
+        } else if (hadError && mode === "listening") {
+            setMode("idle", "HAZIR");
         }
     };
 
-    recognition.start();
+    try {
+        // Mikrofonu yalnızca SpeechRecognition açar.
+        recognition.start();
+    } catch (error) {
+        if (activeRecognition === recognition) activeRecognition = null;
+        setMode("idle", "HAZIR");
+        micHint.textContent = "KONUŞMAK İÇİN DOKUN";
+        metaLine.textContent = `Ses tanıma başlatılamadı: ${error.message || error}`;
+    }
 }
 </script>
 
